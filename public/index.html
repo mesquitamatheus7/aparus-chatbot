@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="Aparu’s: atendimento e agenda com confirmação pela equipe.">
+  <title>Aparu’s | Atendimento e agenda</title>
+  <link rel="stylesheet" href="/styles.css?v=0.2.5">
+  <script type="module" src="/app.js?v=0.2.5"></script>
+</head>
+<body>
+  <header class="site-header"><a class="brand" href="/" aria-label="Aparu’s, atendimento">APARU’S<span>ATENDIMENTO E AGENDA</span></a><span class="header-status">WhatsApp não conectado</span></header>
+  <div class="app-shell">
+    <nav class="main-nav" aria-label="Áreas do sistema"><a href="/">Atendimento</a><a href="/equipe">Agenda da equipe</a><a href="/configuracoes">Cadastros</a></nav>
+    <div id="mode-note" class="mode-note">Carregando a agenda…</div>
+    <div id="feedback" role="status" aria-live="polite"></div>
+    <main id="app"><p class="loading">Preparando o atendimento…</p></main>
+    <footer class="site-footer">Aparu’s · Horários em São Paulo · Pedidos sujeitos à confirmação da equipe</footer>
+  </div>
+  <dialog id="editor" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>

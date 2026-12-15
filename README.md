@@ -1,6 +1,6 @@
 # Aparu’s — atendimento, agenda e painel
 
-Versão 0.2.5, em JavaScript com Node.js. Reaproveita a demonstração anterior e adiciona cadastro e gestão de pedidos. O WhatsApp continua desconectado.
+Versão 0.3.2, em JavaScript com Node.js. Integra a agenda de atendimento com acesso individual da equipe, relatórios e uma simulação de conversa. O WhatsApp continua desconectado.
 
 Ao publicar mudanças na interface, atualize a versão dos endereços do CSS e dos módulos JavaScript junto com a versão do pacote. O teste de carregamento confere esses endereços para evitar a reutilização de arquivos antigos pelo navegador.
 
@@ -14,6 +14,9 @@ Use Node.js 22 ou 24. Na pasta do projeto, execute npm.cmd ci e depois npm.cmd s
 
 - Atendimento: serviço → Miguel, Eduardo ou qualquer disponível → identificação → dia e horário livre → revisão → pedido pendente.
 - Agenda da equipe por dia, barbeiro e status, com nome do cliente, serviço, horário inicial/final e observação.
+- Cliente consulta horários e solicita pedidos sem login. Dados dos demais clientes não aparecem na área pública. O cliente acompanha o próprio pedido enquanto mantém a página aberta.
+- Administrador entra com `ADMIN_USER` e `ADMIN_PASSWORD`. Em Cadastros, cria contas para barbeiros. Cada barbeiro vê e gerencia apenas os próprios pedidos.
+- Relatórios por período com quantidades por status, por profissional e soma estimada dos valores dos atendimentos concluídos. A soma não comprova pagamento.
 - Visualização em grade: coluna por barbeiro e blocos posicionados pelo horário e duração, inspirada na referência enviada pelo usuário. Pendentes em amarelo, confirmados em verde e concluídos em tom neutro. Toque no bloco para abrir detalhes e ações. Atendimentos muito curtos e próximos são agrupados para manter controles legíveis. Cancelados aparecem abaixo da grade, sem ocupar um intervalo.
 - Confirmação manual, cancelamento, conclusão após o término e remarcação.
 - Pendentes, confirmados e concluídos bloqueiam o intervalo inteiro de atendimento para o profissional. Cancelados liberam o horário. Intervalos adjacentes são permitidos.
@@ -21,7 +24,7 @@ Use Node.js 22 ou 24. Na pasta do projeto, execute npm.cmd ci e depois npm.cmd s
 - Reenvio da mesma solicitação não cria uma segunda reserva. Edições antigas não sobrescrevem alterações mais recentes.
 - Cadastros de barbeiros e serviços, duração, preço opcional e situação ativo/inativo. Dados históricos dos pedidos são preservados quando o catálogo muda.
 - Funcionamento: segunda a sábado, domingo fechado. Abertura/fechamento iniciais de 09:00–18:00 vêm da bio; são editáveis.
-- Pedidos e remarcações começam somente em hora cheia ou meia hora. A duração de cada serviço continua independente desse intervalo.
+- Pedidos e remarcações começam somente em hora cheia, das 09:00 às 18:00 por padrão. A duração de cada serviço continua independente desse intervalo; o último início disponível depende de o serviço terminar até as 18:00.
 - Horários calculados com o fuso America/Sao_Paulo, independentemente do fuso do servidor.
 
 Miguel e Eduardo foram informados pelo usuário. As durações de 30, 20, 50 e 60 minutos são EXEMPLOS, não a tabela real. Os valores ficam em branco. Ajustar com o dono antes de usar a agenda real.
@@ -48,8 +51,10 @@ O arquivo de entrada inicia também quando carregado por um gerenciador de hospe
 Rotas:
 
 - `/`: atendimento demonstrativo.
+- `/whatsapp`: conversa simulada que registra pedidos de teste na mesma agenda da demonstração. Não envia nem recebe mensagens pelo WhatsApp. Disponível apenas no modo `demo`.
 - `/equipe`: agenda e ações da equipe.
 - `/configuracoes`: barbeiros, serviços e funcionamento.
+- `/relatorios`: resumo por período da equipe autenticada.
 - `/health`: verificação técnica de inicialização e versão; não confirma a entrega de mensagens nem testa o banco em cada chamada.
 
 ### Dados da demonstração
@@ -103,7 +108,9 @@ As variáveis devem ser aplicadas antes de reiniciar a aplicação. O arquivo `.
 
 No primeiro acesso ao banco, o servidor cria `aparus_workspace` se a tabela não existir. O banco deve usar InnoDB. Os cadastros e pedidos ficam em um documento JSON de uma linha, apropriado a este projeto de pequeno porte. Cada alteração ocorre em transação com `SELECT … FOR UPDATE`, serializando a verificação e a gravação da reserva entre processos. Novas implantações preservam essa base, desde que as variáveis apontem para o mesmo banco.
 
-O modo production protege as telas e APIs com autenticação HTTP Basic para um acesso compartilhado da equipe. Usar somente HTTPS. Não existem ainda acessos individuais por barbeiro; o filtro por Miguel ou Eduardo é uma visualização, não uma permissão. O catálogo de serviços começa vazio nesse modo para evitar publicar durações de exemplo como reais. Miguel e Eduardo já vêm cadastrados. Os testes da demonstração não são migrados para produção.
+No modo production, o atendimento público fica aberto para pedidos. A agenda, os cadastros e os relatórios exigem login no aplicativo. O administrador entra com as variáveis `ADMIN_USER` e `ADMIN_PASSWORD` e pode criar contas individuais na página Cadastros. As senhas dos barbeiros são armazenadas com scrypt; sessões duram oito horas e usam cookie HttpOnly. Use somente HTTPS. O catálogo de serviços começa vazio nesse modo para evitar publicar durações de exemplo como reais. Miguel e Eduardo já vêm cadastrados. Os testes da demonstração não são migrados para produção.
+
+Uma instalação que já usa `aparus_workspace` mantém os pedidos e cadastros existentes; contas e sessões são adicionadas ao mesmo documento JSON. Faça backup do MySQL antes de implantar. A versão anterior usava login HTTP Basic: depois de atualizar, entre pela tela de login com o mesmo `ADMIN_USER` e `ADMIN_PASSWORD`.
 
 Fazer backups da base e definir retenção dos dados antes de entrar em operação. Há um limite de 5.000 pedidos por agenda nesta versão; não há rotina automática de expurgo.
 
@@ -112,6 +119,6 @@ Fazer backups da base e definir retenção dos dados antes de entrar em operaç�
 - Nenhuma mensagem de WhatsApp é recebida ou enviada, inclusive ao confirmar/cancelar.
 - Não há consulta ao Google Calendar, lembretes automáticos, pagamentos ou uso de IA.
 - Não há bloqueios de férias/feriados, turnos individuais nem intervalos de almoço nesta versão. O funcionamento cadastrado se aplica aos dois profissionais.
-- Agenda individual com login próprio e envio de notificações precisam de uma etapa posterior.
+- Notificações, pagamentos, recuperação de senha e gestão de férias/intervalos precisam de etapas posteriores.
 - Antes de operar: confirmar preços/durações e funcionamento, validar o banco da instalação, configurar acesso e definir a integração oficial com WhatsApp e um canal de suporte.
 

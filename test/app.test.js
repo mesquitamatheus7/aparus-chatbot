@@ -45,6 +45,7 @@ test('arquivo de entrada inicia mesmo quando carregado por um gerenciador', () =
 });
 test('pedidos futuros são aceitos e datas inválidas/passadas não passam', () => {
   assert.equal(validateRequestedTime('2026-12-05', '14:00', now), '');
+  assert.match(validateRequestedTime('2026-12-05', '14:30', now), /hora cheia/);
   assert.match(validateRequestedTime('2026-12-03', '14:00', now), /hoje/);
   assert.match(validateRequestedTime('2026-12-04', '11:00', now), /já passou/);
   assert.match(validateRequestedTime('2027-02-30', '14:00', now), /data válida/);
@@ -66,11 +67,15 @@ test('servidor entrega demonstração sem expor arquivos internos', async () => 
     const page = await fetch(base);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /WhatsApp não conectado/);
+    const simulation = await fetch(base + '/whatsapp');
+    assert.equal(simulation.status, 200);
+    assert.match(await simulation.text(), /Nenhuma mensagem é enviada ou recebida pelo WhatsApp/);
+    for (const path of ['/whatsapp.css', '/whatsapp.js']) assert.equal((await fetch(base + path)).status, 200);
     assert.match(page.headers.get('content-security-policy'), /connect-src 'self'/);
     for (const path of ['/styles.css','/app.js','/validation.js']) assert.equal((await fetch(base + path)).status, 200);
     assert.equal((await fetch(base, { method: 'HEAD' })).status, 200);
     const health = await (await fetch(base + '/health')).json();
-    assert.deepEqual(health, { status:'ok', mode:'demo', whatsappConnected:false,version:'0.2.5' });
+    assert.deepEqual(health, { status:'ok', mode:'demo', whatsappConnected:false,version:'0.3.2' });
     for (const path of ['/package.json','/server.js','/application.js','/.env','/webhook','/../package.json','/public/../../server.js']) assert.equal((await fetch(base + path)).status, 404);
     assert.equal((await fetch(base + '/api/requests', { method:'POST', body:'{"name":"exemplo"}' })).status, 403);
   } finally {

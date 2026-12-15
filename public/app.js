@@ -1,5 +1,5 @@
-import { localDateInSaoPaulo } from './validation.js?v=0.2.5';
-import { createDayTimeline } from './timeline.js?v=0.2.5';
+import { localDateInSaoPaulo } from './validation.js?v=0.3.2';
+import { createDayTimeline } from './timeline.js?v=0.3.2';
 
 const app = document.getElementById('app');
 const feedback = document.getElementById('feedback');
@@ -13,6 +13,7 @@ const priceLabel = item => money(item.priceCents) + (item.monthly ? ' por mês �
 const dateText = date => new Intl.DateTimeFormat('pt-BR', { weekday:'long', day:'numeric',month:'long',timeZone:'UTC' }).format(new Date(date + 'T12:00:00Z'));
 const shortDate = date => date.split('-').reverse().join('/');
 let workspace;
+let report;
 let busy = false;
 let panelDate = localDateInSaoPaulo();
 let barberFilter = 'all'; let statusFilter = 'all';
@@ -31,9 +32,13 @@ function notice(message = '', error = false) {
 }
 async function refresh() {
   workspace = await api('/api/workspace');
+  if(chat.appointmentId && chat.requestKey) {
+    try { chat.request = await api('/api/requests?'+new URLSearchParams({id:chat.appointmentId,key:chat.requestKey})); }
+    catch { chat.request = null; }
+  }
   document.getElementById('mode-note').textContent = workspace.mode === 'demo'
     ? 'DEMONSTRAÇÃO · Durações de exemplo, valores a confirmar. Use dados fictícios. Os testes são separados por navegador e podem ser apagados ao reiniciar o servidor.'
-    : 'ÁREA DA EQUIPE · Pedidos aguardam aprovação. O WhatsApp ainda está desconectado.';
+    : workspace.actor ? `EQUIPE · ${workspace.actor.name} · WhatsApp ainda desconectado.` : 'ATENDIMENTO · Envie um pedido de horário. A equipe fará a confirmação.';
 }
 async function perform(task, success) {
   if (busy) return; busy = true; app.setAttribute('aria-busy','true');
@@ -75,11 +80,11 @@ function renderChat() {
     content=bubble('Confira os dados antes de solicitar.')+summary(draft)+bubble('O horário ficará pendente até a equipe confirmar.');
     buttons=action('Solicitar esse horário','submit-request','',true)+action('Alterar dia ou horário','change-time')+action('Alterar serviço','schedule');
   } else if(chat.step==='request') {
-    const a=workspace.appointments.find(a=>a.id===chat.appointmentId);
+    const a=chat.request;
     if(a) {
       const message={pending:`Pedido recebido, ${a.name}! Aguarde a confirmação da equipe.`,confirmed:`A equipe confirmou seu pedido, ${a.name}.`,cancelled:'Este pedido foi cancelado pela equipe.',completed:'Este atendimento foi concluído.'}[a.status];
       content=badge(a.status)+bubble(message)+summary(a);
-      buttons=action('Atualizar situação','refresh-request')+action('Ver na agenda da equipe','open-agenda',`data-date="${esc(a.date)}"`);
+      buttons=action('Atualizar situação','refresh-request')+action('Fazer outro pedido','restart');
     } else content=bubble('Esse teste não está mais disponível. Comece um novo pedido.');
   } else if(chat.step==='services') {
     content=bubble('Estes são os serviços cadastrados. Valores em branco serão informados pela equipe.');
@@ -123,7 +128,7 @@ function rescheduleOptions(a) {
 function renderAgenda() {
   const day=workspace.appointments.filter(a=>a.date===panelDate);
   const filtered=day.filter(a=>(barberFilter==='all'||a.barberId===barberFilter)&&(statusFilter==='all'||a.status===statusFilter));
-  const barbers=workspace.barbers.filter(b=>(b.active||day.some(a=>a.barberId===b.id))&&(barberFilter==='all'||b.id===barberFilter));
+  const barbers=workspace.barbers.filter(b=>(b.active||day.some(a=>a.barberId===b.id))&&(barberFilter==='all'||b.id===barberFilter)&&(workspace.actor?.role!=='barber'||b.id===workspace.actor.barberId));
   const counts=type=>day.filter(a=>a.status===type&&(barberFilter==='all'||a.barberId===barberFilter)).length;
   app.innerHTML=`<div class="page-title"><div><span class="eyebrow">AGENDA DA EQUIPE</span><h1>O dia, organizado.</h1><p>${esc(dateText(panelDate))} · ${day.length} ${day.length===1?'pedido':'pedidos'}</p></div><div class="action-row"><button type="button" class="secondary" data-action="refresh">Atualizar</button><a class="button primary" href="/">Criar pedido</a></div></div><div class="stat-row"><div><span>Pendentes</span><strong>${counts('pending')}</strong></div><div><span>Confirmados</span><strong>${counts('confirmed')}</strong></div><div><span>Concluídos</span><strong>${counts('completed')}</strong></div></div><div class="agenda-controls"><div class="date-control"><button type="button" class="secondary" data-action="previous-day" aria-label="Dia anterior">Anterior</button><label>Dia da agenda<input id="panel-date" type="date" value="${esc(panelDate)}"></label><button type="button" class="secondary" data-action="next-day" aria-label="Próximo dia">Próximo</button><button type="button" class="quiet" data-action="today">Hoje</button></div><label>Profissional<select id="barber-filter">${option('all','Todos os barbeiros',barberFilter)}${workspace.barbers.map(b=>option(b.id,b.name,barberFilter)).join('')}</select></label><label>Status<select id="status-filter">${option('all','Todos os status',statusFilter)}${Object.entries(labels).map(([id,name])=>option(id,name,statusFilter)).join('')}</select></label></div><div class="barber-grid">${barbers.map(b=>{const records=filtered.filter(a=>a.barberId===b.id).sort((a,b)=>a.time.localeCompare(b.time));return `<section class="barber-column"><header><span class="barber-monogram" aria-hidden="true">${esc(b.name.charAt(0))}</span><div><h2>${esc(b.name)}</h2><p>${records.length} ${records.length===1?'atendimento':'atendimentos'}</p></div></header><div class="appointment-list">${records.length?records.map(appointmentCard).join(''):'<div class="empty-state"><h3>Agenda livre por aqui.</h3><p>Nenhum pedido com estes filtros.</p></div>'}</div></section>`;}).join('')||'<div class="empty-state"><h2>Cadastre os profissionais.</h2><p>Os pedidos serão organizados em uma agenda por barbeiro.</p><a href="/configuracoes">Abrir cadastros</a></div>'}</div>`;
   if(barbers.length) {
@@ -142,14 +147,33 @@ function renderAgenda() {
   }
 }
 function renderSettings() {
-  app.innerHTML=`<div class="page-title"><div><span class="eyebrow">CADASTROS</span><h1>Do jeito da barbearia.</h1><p>Defina profissionais, serviços e funcionamento.</p></div></div>${workspace.mode==='demo'?'<p class="settings-warning">Miguel e Eduardo já estão cadastrados. As durações são exemplos e os valores estão em branco até você informar a tabela real.</p>':''}<div class="settings-grid"><section class="settings-section"><div class="section-title"><h2>Barbeiros</h2>${action('Adicionar','edit-barber','')}</div><div class="catalog-list">${workspace.barbers.map(b=>`<div><span><strong>${esc(b.name)}</strong><small>${b.active?'Ativo':'Inativo'}</small></span>${action('Editar','edit-barber',`data-id="${b.id}"`)}</div>`).join('')}</div></section><section class="settings-section"><div class="section-title"><h2>Serviços</h2>${action('Adicionar','edit-service','')}</div><div class="catalog-list">${workspace.services.map(s=>`<div><span><strong>${esc(s.name)}</strong><small>${esc(priceLabel(s))} · ${s.active?'Ativo':'Inativo'}</small></span>${action('Editar','edit-service',`data-id="${s.id}"`)}</div>`).join('')}</div></section></div><section class="settings-section business-section"><h2>Funcionamento</h2><form data-form="business"><fieldset><legend>Dias de atendimento</legend><div class="weekday-options">${dayNames.map((name,i)=>`<label><input type="checkbox" name="days" value="${i}"${workspace.business.days.includes(i)?' checked':''}>${name}</label>`).join('')}</div></fieldset><div class="form-grid"><label>Abertura<input type="time" name="open" required value="${workspace.business.open}"></label><label>Fechamento<input type="time" name="close" required value="${workspace.business.close}"></label><p class="field-hint">Os atendimentos começam em hora cheia ou meia hora.</p></div><button type="submit" class="primary">Salvar funcionamento</button></form></section>`;
+  app.innerHTML=`<div class="page-title"><div><span class="eyebrow">CADASTROS</span><h1>Do jeito da barbearia.</h1><p>Defina profissionais, serviços e funcionamento.</p></div></div>${workspace.mode==='demo'?'<p class="settings-warning">Miguel e Eduardo já estão cadastrados. As durações são exemplos e os valores estão em branco até você informar a tabela real.</p>':''}<div class="settings-grid"><section class="settings-section"><div class="section-title"><h2>Barbeiros</h2>${action('Adicionar','edit-barber','')}</div><div class="catalog-list">${workspace.barbers.map(b=>`<div><span><strong>${esc(b.name)}</strong><small>${b.active?'Ativo':'Inativo'}</small></span>${action('Editar','edit-barber',`data-id="${b.id}"`)}</div>`).join('')}</div></section><section class="settings-section"><div class="section-title"><h2>Serviços</h2>${action('Adicionar','edit-service','')}</div><div class="catalog-list">${workspace.services.map(s=>`<div><span><strong>${esc(s.name)}</strong><small>${esc(priceLabel(s))} · ${s.active?'Ativo':'Inativo'}</small></span>${action('Editar','edit-service',`data-id="${s.id}"`)}</div>`).join('')}</div></section></div><section class="settings-section business-section"><h2>Funcionamento</h2><form data-form="business"><fieldset><legend>Dias de atendimento</legend><div class="weekday-options">${dayNames.map((name,i)=>`<label><input type="checkbox" name="days" value="${i}"${workspace.business.days.includes(i)?' checked':''}>${name}</label>`).join('')}</div></fieldset><div class="form-grid"><label>Abertura<input type="time" name="open" required value="${workspace.business.open}"></label><label>Fechamento<input type="time" name="close" required value="${workspace.business.close}"></label><p class="field-hint">Os atendimentos começam de hora em hora.</p></div><button type="submit" class="primary">Salvar funcionamento</button></form></section>`;
+  app.insertAdjacentHTML('beforeend',`<section class="settings-section business-section"><h2>Acesso da equipe</h2><p>Crie um usuário para cada profissional. Cada barbeiro verá apenas seus próprios pedidos.</p><div class="catalog-list">${(workspace.accounts||[]).map(a=>`<div><strong>${esc(a.name)}</strong><small>${esc(a.username)}</small></div>`).join('')}</div><form data-form="account"><label>Profissional<select name="barberId" required>${workspace.barbers.filter(b=>b.active).map(b=>option(b.id,b.name,'')).join('')}</select></label><label>Usuário<input name="username" minlength="3" maxlength="40" autocomplete="off" required></label><label>Senha inicial<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><button class="primary" type="submit">Criar acesso</button></form></section>`);
+}
+function renderLogin() {
+  app.innerHTML=`<section class="settings-section login-box"><span class="eyebrow">ÁREA DA EQUIPE</span><h1>Entrar na agenda</h1><p>Use seu usuário e senha para ver os atendimentos.</p><form data-form="login"><label>Usuário<input name="username" autocomplete="username" required></label><label>Senha<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">Entrar</button></form></section>`;
+}
+async function loadReport() {
+  const from=document.getElementById('report-from')?.value || localDateInSaoPaulo().slice(0,7)+'-01';
+  const to=document.getElementById('report-to')?.value || localDateInSaoPaulo();
+  report=await api('/api/reports?'+new URLSearchParams({from,to})); render();
+}
+function renderReports() {
+  const from=report?.from || localDateInSaoPaulo().slice(0,7)+'-01', to=report?.to || localDateInSaoPaulo();
+  app.innerHTML=`<div class="page-title"><div><span class="eyebrow">RELATÓRIOS</span><h1>Resumo dos atendimentos</h1></div></div><form data-form="report" class="form-grid report-filter"><label>De<input id="report-from" name="from" type="date" value="${from}" required></label><label>Até<input id="report-to" name="to" type="date" value="${to}" required></label><button class="primary" type="submit">Atualizar</button></form>${report?`<div class="stat-row"><div><span>Pedidos</span><strong>${report.summary.total}</strong></div><div><span>Concluídos</span><strong>${report.summary.completed}</strong></div><div><span>Receita estimada*</span><strong>${money(report.summary.revenueCents)}</strong></div></div><p> Pendentes: ${report.summary.pending} · Confirmados: ${report.summary.confirmed} · Cancelados: ${report.summary.cancelled}</p><section class="settings-section"><h2>Por profissional</h2><div class="catalog-list">${report.byBarber.map(b=>`<div><span><strong>${esc(b.name)}</strong><small>${b.total} pedidos · ${b.completed} concluídos</small></span><strong>${money(b.revenueCents)}</strong></div>`).join('')}</div></section><p class="field-hint">* Soma dos valores cadastrados dos atendimentos concluídos. Não representa pagamentos recebidos.</p>`:'<p>Escolha o período para ver o relatório.</p>'}`;
 }
 function render() {
   if(!workspace)return;
   for(const link of document.querySelectorAll('.main-nav a')) {
     if(new URL(link.href).pathname===location.pathname)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+    if(new URL(link.href).pathname==='/configuracoes')link.hidden=!!workspace.actor && workspace.actor.role!=='admin';
+    if(new URL(link.href).pathname==='/whatsapp')link.hidden=workspace.mode!=='demo';
   }
-  if(location.pathname==='/equipe')renderAgenda();else if(location.pathname==='/configuracoes')renderSettings();else renderChat();
+  let logoutButton=document.getElementById('logout-button');
+  if(workspace.actor && workspace.mode!=='demo' && !logoutButton){logoutButton=document.createElement('button');logoutButton.id='logout-button';logoutButton.className='quiet';logoutButton.dataset.action='logout';logoutButton.textContent='Sair da equipe';document.querySelector('.main-nav').append(logoutButton);}
+  if(logoutButton)logoutButton.hidden=!workspace.actor;
+  if(location.pathname!=='/' && !workspace.actor){renderLogin();return;}
+  if(location.pathname==='/equipe')renderAgenda();else if(location.pathname==='/configuracoes')workspace.actor.role==='admin'?renderSettings():navigate('/equipe');else if(location.pathname==='/relatorios')renderReports();else renderChat();
 }
 function showDialog(title, body) {
   if(editor.open)editor.close();
@@ -158,11 +182,11 @@ function showDialog(title, body) {
 }
 function editCatalog(kind,id) {
   const service=kind==='services'; const item=workspace[kind].find(i=>i.id===id);
-  showDialog(item?'Editar cadastro':service?'Adicionar serviço':'Adicionar barbeiro',`<form data-form="catalog" data-kind="${kind}" data-id="${esc(id||'')}"><label>Nome<input name="name" minlength="2" maxlength="80" required value="${esc(item?.name||'')}"></label>${service?`<div class="form-grid"><label class="checkbox-label"><input type="checkbox" name="monthly"${item?.monthly?" checked":""}>Plano mensal · ${planDays}</label><label>Valor em R$ (opcional)<input type="number" name="price" min="0" max="10000" step="0.01" value="${item?.priceCents===null||!item?'':item.priceCents/100}"></label></div>`:''}<label class="checkbox-label"><input name="active" type="checkbox"${item?.active!==false?' checked':''}>Cadastro ativo</label><p class="field-hint">Alterações no cadastro não mudam os dados dos pedidos já registrados.</p><button type="submit" class="primary">Salvar cadastro</button></form>`);
+  showDialog(item?'Editar cadastro':service?'Adicionar serviço':'Adicionar barbeiro',`<form data-form="catalog" data-kind="${kind}" data-id="${esc(id||'')}"><label>Nome<input name="name" minlength="2" maxlength="80" required value="${esc(item?.name||'')}"></label>${service?`<div class="form-grid"><label>Duração (minutos)<input type="number" name="duration" min="5" max="240" required value="${item?.duration||30}"></label><label class="checkbox-label"><input type="checkbox" name="monthly"${item?.monthly?" checked":""}>Plano mensal · ${planDays}</label><label>Valor em R$ (opcional)<input type="number" name="price" min="0" max="10000" step="0.01" value="${item?.priceCents===null||!item?'':item.priceCents/100}"></label></div>`:''}<label class="checkbox-label"><input name="active" type="checkbox"${item?.active!==false?' checked':''}>Cadastro ativo</label><p class="field-hint">Alterações no cadastro não mudam os dados dos pedidos já registrados.</p><button type="submit" class="primary">Salvar cadastro</button></form>`);
 }
 document.addEventListener('click',event=>{
   const link=event.target.closest('a');
-  if(link && link.origin===location.origin && ['/', '/equipe', '/configuracoes'].includes(link.pathname) && !event.ctrlKey && !event.metaKey) {event.preventDefault();navigate(link.pathname);return;}
+  if(link && link.origin===location.origin && ['/', '/equipe', '/configuracoes', '/relatorios'].includes(link.pathname) && !event.ctrlKey && !event.metaKey) {event.preventDefault();navigate(link.pathname);if(link.pathname==='/relatorios'&&workspace?.actor)loadReport().catch(e=>notice(e.message,true));return;}
   const button=event.target.closest('[data-action]'); if(!button||busy)return;
   const name=button.dataset.action; const id=button.dataset.id;
   if(name==='close-dialog'){editor.close();return;}
@@ -179,6 +203,7 @@ document.addEventListener('click',event=>{
   });
   else if(name==='open-agenda'){panelDate=button.dataset.date||panelDate;navigate('/equipe');}
   else if(name==='refresh'||name==='refresh-request')perform(async()=>{await refresh();render();},'Agenda atualizada.');
+  else if(name==='logout')perform(async()=>{await api('/api/logout','POST',{});await refresh();navigate('/');},'Sessão encerrada.');
   else if(name==='today'){panelDate=localDateInSaoPaulo();render();}
   else if(name==='previous-day'||name==='next-day'){const date=new Date(panelDate+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+(name==='next-day'?1:-1));panelDate=date.toISOString().slice(0,10);render();}
   else if(name==='edit-barber')editCatalog('barbers',id);
@@ -189,7 +214,7 @@ document.addEventListener('click',event=>{
   }
   else if(['confirm','cancel','complete','reschedule'].includes(name)) {
     const a=workspace.appointments.find(a=>a.id===id); if(!a)return;
-    if(name==='reschedule')showDialog('Remarcar pedido',`<p>${esc(a.name)} · ${esc(a.serviceName)}${a.monthly?" · "+planDays:""}</p><form data-form="reschedule" data-id="${a.id}" data-version="${a.version}"><label>Profissional<select name="barberId">${activeBarberOptions(a.barberId)}</select></label><div class="form-grid"><label>Novo dia<input type="date" name="date" min="${localDateInSaoPaulo()}" value="${a.date}" required></label><label>Novo horário<select name="time" required>${rescheduleOptions(a)}</select></label></div><p class="field-hint">A disponibilidade será verificada ao salvar. O pedido voltará a pendente para a equipe confirmar.</p><button class="primary" type="submit">Salvar remarcação</button></form>`);
+    if(name==='reschedule')showDialog('Remarcar pedido',`<p>${esc(a.name)} · ${esc(a.serviceName)}${a.monthly?" · "+planDays:""}</p><form data-form="reschedule" data-id="${a.id}" data-version="${a.version}"><label>Profissional<select name="barberId">${workspace.actor?.role==='barber'?option(a.barberId,a.barberName,a.barberId):activeBarberOptions(a.barberId)}</select></label><div class="form-grid"><label>Novo dia<input type="date" name="date" min="${localDateInSaoPaulo()}" value="${a.date}" required></label><label>Novo horário<select name="time" required>${rescheduleOptions(a)}</select></label></div><p class="field-hint">A disponibilidade será verificada ao salvar. O pedido voltará a pendente para a equipe confirmar.</p><button class="primary" type="submit">Salvar remarcação</button></form>`);
     else if(name==='cancel')showDialog('Cancelar pedido',`<p>Cancelar o pedido de ${esc(a.name)} para ${esc(shortDate(a.date))}, às ${a.time}?</p><form data-form="cancel" data-id="${a.id}" data-version="${a.version}"><button class="danger" type="submit">Confirmar cancelamento</button></form>`);
     else perform(async()=>{await api('/api/appointments/'+id,'PATCH',{action:name,version:a.version});if(editor.open)editor.close();await refresh();render();},name==='confirm'?'Pedido confirmado na agenda. Nenhuma mensagem foi enviada.':'Atendimento concluído.');
   }
@@ -206,13 +231,17 @@ document.addEventListener('submit',event=>{
   const values=Object.fromEntries(new FormData(form)); const type=form.dataset.form;
   if(type==='identity'){chat.name=values.name.trim();chat.phone=values.phone.trim();chat.notes=values.notes.trim();chat.step='when';chat.requestKey='';render();return;}
   if(type==='when'){if(!values.time){notice('Escolha um horário livre para continuar.',true);return;}chat.date=values.date;chat.time=values.time;chat.step='review';chat.requestKey='';notice();render();return;}
+  if(type==='login'){perform(async()=>{await api('/api/login','POST',values);await refresh();render();notice('Acesso liberado.');});return;}
+  if(type==='report'){perform(async()=>{report=await api('/api/reports?'+new URLSearchParams({from:values.from,to:values.to}));render();});return;}
   perform(async()=>{
     try {
       if(type==='catalog') {
         const kind=form.dataset.kind;const id=form.dataset.id;
         const data={name:values.name,active:form.elements.active.checked};
-        if(kind==='services'){data.duration=workspace.services.find(s=>s.id===id)?.duration||workspace.business.step;data.monthly=form.elements.monthly.checked;data.priceCents=values.price===''?null:Math.round(Number(values.price)*100);}
+        if(kind==='services'){data.duration=Number(values.duration);data.monthly=form.elements.monthly.checked;data.priceCents=values.price===''?null:Math.round(Number(values.price)*100);}
         await api('/api/catalog/'+kind+(id?'/'+id:''),id?'PATCH':'POST',data);
+      } else if(type==='account') {
+        await api('/api/accounts','POST',values);
       } else if(type==='business')await api('/api/business','PUT',{days:new FormData(form).getAll('days').map(Number),open:values.open,close:values.close});
       else if(type==='reschedule')await api('/api/appointments/'+form.dataset.id,'PATCH',{action:'reschedule',version:Number(form.dataset.version),...values});
       else if(type==='cancel')await api('/api/appointments/'+form.dataset.id,'PATCH',{action:'cancel',version:Number(form.dataset.version)});
@@ -221,4 +250,4 @@ document.addEventListener('submit',event=>{
   });
 });
 window.addEventListener('popstate',()=>{notice();render();});
-refresh().then(render).catch(error=>{app.innerHTML='<div class="empty-state"><h1>Não foi possível abrir a agenda.</h1><p>Atualize a página para tentar novamente.</p></div>';notice(error.message,true);});
+refresh().then(()=>{render();if(location.pathname==='/relatorios'&&workspace.actor)loadReport().catch(error=>notice(error.message,true));}).catch(error=>{app.innerHTML='<div class="empty-state"><h1>Não foi possível abrir a agenda.</h1><p>Atualize a página para tentar novamente.</p></div>';notice(error.message,true);});

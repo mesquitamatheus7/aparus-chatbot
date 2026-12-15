@@ -26,13 +26,39 @@ test('API conecta pedido, confirmação, remarcação, filtros e cancelamento na
     const malformed=await fetch(base+'/api/appointments',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json','X-Aparus-Request':'1'},body:'['});assert.equal(malformed.status,400);
   });
 });
-test('painel de produção exige acesso em todas as rotas de dados e recusa reset',async()=>{
+test('cliente agenda sem login; administrador e barbeiro têm acessos separados',async()=>{
   const config={mode:'production',adminUser:'equipe',adminPassword:'only-a-test-password-123'};
   await withServer({config,store:new DemoStore()},async base=>{
-    for(const path of ['/','/equipe','/api/workspace'])assert.equal((await fetch(base+path)).status,401);
-    const auth='Basic '+Buffer.from(`${config.adminUser}:${config.adminPassword}`).toString('base64');
-    assert.equal((await fetch(base+'/api/workspace',{headers:{Authorization:auth}})).status,200);
-    assert.equal((await fetch(base+'/api/demo/reset',{method:'POST',headers:{Authorization:auth,'Content-Type':'application/json','X-Aparus-Request':'1'},body:'{}'})).status,403);
+    const post=(path,data,cookie='')=>fetch(base+path,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json','X-Aparus-Request':'1'},body:JSON.stringify(data)});
+    assert.equal((await fetch(base+'/')).status,200);
+    assert.equal((await fetch(base+'/equipe')).status,200);
+    let publicData=await (await fetch(base+'/api/workspace')).json();
+    assert.equal(publicData.actor,null);
+    assert.deepEqual(publicData.appointments,[]);
+    assert.equal(await post('/api/accounts',{username:'miguel',barberId:'barber-1',password:'barber-password-123'}).then(r=>r.status),401);
+    const login=await post('/api/login',{username:'equipe',password:config.adminPassword});
+    assert.equal(login.status,200);
+    const adminCookie=login.headers.get('set-cookie').split(';')[0];
+    assert.equal((await post('/api/accounts',{username:'miguel',barberId:'barber-1',password:'barber-password-123'},adminCookie)).status,201);
+    const requestKey=randomUUID();
+    const customer=await post('/api/appointments',{requestKey,name:'Cliente',serviceId:'cut',barberId:'barber-1',date:'2026-12-05',time:'14:00'});
+    assert.equal(customer.status,201);
+    const appointment=await customer.json();
+    publicData=await (await fetch(base+'/api/workspace')).json();
+    assert.equal(publicData.appointments.length,0);
+    assert.equal(publicData.accounts,undefined);
+    assert.equal(publicData.sessions,undefined);
+    assert.equal((await fetch(base+'/api/requests?'+new URLSearchParams({id:appointment.id,key:requestKey}))).status,200);
+    assert.equal((await fetch(base+'/api/requests?'+new URLSearchParams({id:appointment.id,key:randomUUID()}))).status,404);
+    assert.equal((await (await fetch(base+'/api/workspace',{headers:{Cookie:adminCookie}})).json()).appointments.length,1);
+    const barberLogin=await post('/api/login',{username:'miguel',password:'barber-password-123'});
+    assert.equal(barberLogin.status,200);
+    const barberCookie=barberLogin.headers.get('set-cookie').split(';')[0];
+    assert.equal((await (await fetch(base+'/api/workspace',{headers:{Cookie:barberCookie}})).json()).appointments.length,1);
+    assert.equal((await post('/api/accounts',{username:'eduardo',barberId:'barber-2',password:'barber-password-123'},barberCookie)).status,403);
+    const report=await fetch(base+'/api/reports?from=2026-12-01&to=2026-12-31',{headers:{Cookie:barberCookie}});
+    assert.equal((await report.json()).summary.total,1);
+    assert.equal((await post('/api/demo/reset',{},adminCookie)).status,403);
     assert.equal((await fetch(base+'/health')).status,200);
   });
 });

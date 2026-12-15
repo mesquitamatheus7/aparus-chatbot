@@ -15,15 +15,15 @@ test('Miguel e Eduardo atendem de segunda a sábado; pedido começa pendente',()
 test('reserva pendente bloqueia toda a duração, sem bloquear outro barbeiro ou intervalo adjacente',()=>{
   const w=emptyWorkspace();createAppointment(w,request(),now);
   assert.throws(()=>createAppointment(w,request({time:'14:00'}),now),/intervalo/);
-  assert.throws(()=>createAppointment(w,request({time:'13:30',serviceId:'combo'}),now),/intervalo/);
-  assert.doesNotThrow(()=>createAppointment(w,request({time:'14:30'}),now));
+  assert.throws(()=>createAppointment(w,request({time:'14:00',serviceId:'combo'}),now),/intervalo/);
+  assert.doesNotThrow(()=>createAppointment(w,request({time:'15:00'}),now));
   assert.doesNotThrow(()=>createAppointment(w,request({barberId:'barber-2'}),now));
 });
 test('nenhum pedido cabe no domingo nem termina depois do fechamento',()=>{
   const w=emptyWorkspace();
   assert.throws(()=>createAppointment(w,request({date:'2026-12-06'}),now),/funcionamento/);
-  assert.throws(()=>createAppointment(w,request({time:'17:30',serviceId:'combo'}),now),/funcionamento/);
-  assert.doesNotThrow(()=>createAppointment(w,request({time:'17:30'}),now));
+  assert.throws(()=>createAppointment(w,request({time:'18:00',serviceId:'combo'}),now),/funcionamento/);
+  assert.doesNotThrow(()=>createAppointment(w,request({time:'17:00'}),now));
 });
 test('datas inválidas, passadas e além do horizonte são rejeitadas no servidor',()=>{
   for(const data of [{date:'2027-02-30'},{date:'2026-12-03'},{date:'2026-12-04',time:'11:00'},{date:'2030-01-01'},{time:'25:00'}])assert.throws(()=>createAppointment(emptyWorkspace(),request(data),now));
@@ -62,7 +62,7 @@ test('qualquer disponível distribui pedidos simultâneos sem dupla reserva',asy
 test('consulta de disponibilidade considera duração e pedidos pendentes',()=>{
   const w=emptyWorkspace();createAppointment(w,request(),now);
   const slots=availability(w,{date:'2026-12-05',serviceId:'combo',barberId:'barber-1'},now).map(s=>s.time);
-  assert(!slots.includes('13:30'));assert(!slots.includes('14:15'));assert(slots.includes('14:30'));assert(!slots.includes('17:15'));
+  assert(!slots.includes('14:00'));assert(!slots.includes('14:30'));assert(slots.includes('15:00'));assert(!slots.includes('18:00'));
   assert.equal(availability(w,{date:'2026-12-06',serviceId:'cut',barberId:'any'},now).length,0);
 });
 test('mudanças no catálogo não alteram o histórico e desativação impede novos pedidos',()=>{
@@ -97,19 +97,24 @@ test('modo de produção falha sem banco e credencial; nunca assume modo aberto'
   assert.equal(instant('2026-12-05','14:00'),Date.parse('2026-12-05T17:00:00Z'));
 });
 
-test('oferece apenas horas cheias e meias, mesmo com configuração antiga',()=>{
+test('oferece apenas horas cheias, mesmo com configuração antiga',()=>{
   const w=emptyWorkspace();
   w.business={...w.business,open:'07:20',close:'10:00',step:15};
   const slots=availability(w,request({serviceId:'beard'}),now);
-  assert.deepEqual(slots.map(s=>s.time),['07:30','08:00','08:30','09:00','09:30']);
-  assert.equal(slots[0].endTime,'07:50');
-  assert.equal(publicWorkspace(w).business.step,30);
+  assert.deepEqual(slots.map(s=>s.time),['08:00','09:00']);
+  assert.equal(slots[0].endTime,'08:20');
+  assert.equal(publicWorkspace(w).business.step,60);
 });
-test('pedidos e remarcações fora da meia hora são recusados',()=>{
+test('funcionamento padrão oferece 09:00 até 17:00 de hora em hora',()=>{
   const w=emptyWorkspace();
-  for(const time of ['09:15','10:45','11:01'])assert.throws(()=>createAppointment(w,request({time}),now),/meia hora/);
+  const slots=availability(w,request(),now).map(s=>s.time);
+  assert.deepEqual(slots,['09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00']);
+});
+test('pedidos e remarcações fora da hora cheia são recusados',()=>{
+  const w=emptyWorkspace();
+  for(const time of ['09:15','09:30','10:45','11:01'])assert.throws(()=>createAppointment(w,request({time}),now),/hora cheia/);
   const a=createAppointment(w,request(),now);
-  assert.throws(()=>updateAppointment(w,a.id,{action:'reschedule',version:1,date:a.date,time:'15:15'},now),/meia hora/);
+  assert.throws(()=>updateAppointment(w,a.id,{action:'reschedule',version:1,date:a.date,time:'15:30'},now),/hora cheia/);
   assert.equal(a.time,'14:00');
 });
 

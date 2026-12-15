@@ -1,6 +1,6 @@
 {
   "name": "aparus-chatbot-demo",
-  "version": "0.2.5",
+  "version": "0.3.2",
   "private": true,
   "description": "Atendimento, agenda e painel da Aparu’s, sem conexão com WhatsApp",
   "type": "module",

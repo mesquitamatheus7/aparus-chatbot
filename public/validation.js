@@ -12,5 +12,6 @@ export function validateRequestedTime(date, time, now = new Date()) {
   if (date < localDateInSaoPaulo(now)) return 'Escolha uma data de hoje em diante.';
   if (new Date(`${date}T${time}:00-03:00`) <= now) return 'Esse horário já passou. Escolha um horário futuro.';
   if (parsed.getUTCDay() === 0 || time < '09:00' || time >= '18:00') return 'Na bio, o funcionamento é de segunda a sábado, das 9h às 18h. Escolha um horário nesse período ou fale com a equipe.';
+  if (!time.endsWith(':00')) return 'Escolha uma hora cheia, como 09:00 ou 10:00.';
   return '';
 }

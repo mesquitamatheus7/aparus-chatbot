@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Aparu’s | Simulação de conversa</title>
+  <link rel="stylesheet" href="/whatsapp.css?v=0.3.2">
+  <script type="module" src="/whatsapp.js?v=0.3.2"></script>
+</head>
+<body>
+  <main class="shell">
+    <aside class="intro">
+      <a href="/" class="back">← Voltar ao projeto</a>
+      <p class="eyebrow">DEMONSTRAÇÃO INTERATIVA</p>
+      <h1>Veja o agendamento como uma conversa.</h1>
+      <p>Escolha serviço, profissional, data e horário. Ao confirmar, o pedido de teste aparece na agenda da equipe.</p>
+      <div class="disclosure"><strong>Simulação local</strong><span>Nenhuma mensagem é enviada ou recebida pelo WhatsApp. Use um nome fictício. Os dados desta demonstração podem ser apagados ao reiniciar o servidor.</span></div>
+      <a href="/equipe" class="agenda-link">Abrir agenda da equipe ↗</a>
+    </aside>
+    <section class="phone" aria-label="Simulação de conversa com a Aparu’s">
+      <header class="chat-header"><div class="avatar">A</div><div><strong>Aparu’s Barbearia</strong><small>Assistente de demonstração</small></div><span class="head-menu" aria-hidden="true">⋮</span></header>
+      <div class="sim-banner">SIMULAÇÃO · WhatsApp não conectado</div>
+      <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+      <div id="choices" class="choices"></div>
+      <form id="composer" class="composer" hidden><input id="answer" autocomplete="off" maxlength="80" aria-label="Sua resposta"><button type="submit" aria-label="Enviar resposta">➤</button></form>
+      <div id="error" class="error" role="alert" hidden></div>
+    </section>
+  </main>
+</body>
+</html>
